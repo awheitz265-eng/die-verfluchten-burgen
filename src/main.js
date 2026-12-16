@@ -32,8 +32,8 @@ window.addEventListener('keydown',e=>{
  if(k==='q')game.heal();
  if(k===' ')game.dodge();
 });
-window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')pointer={x:e.clientX,y:e.clientY};});
-const canvas=document.getElementById('world');canvas.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'||game.mode!=='play')return;audio.start();pointer={x:e.clientX,y:e.clientY};if(e.button===0)mouseAttack=true;if(e.button===2)mouseBlock=true;canvas.focus();});window.addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')return;if(e.button===0)mouseAttack=false;if(e.button===2)mouseBlock=false;});canvas.addEventListener('contextmenu',e=>e.preventDefault());window.addEventListener('pointercancel',()=>{mouseAttack=mouseBlock=false;});
+window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')pointer=touch.pointerPoint(e);});
+const canvas=document.getElementById('world');canvas.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'||game.mode!=='play')return;audio.start();pointer=touch.pointerPoint(e);if(e.button===0)mouseAttack=true;if(e.button===2)mouseBlock=true;canvas.focus();});window.addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')return;if(e.button===0)mouseAttack=false;if(e.button===2)mouseBlock=false;});canvas.addEventListener('contextmenu',e=>e.preventDefault());window.addEventListener('pointercancel',()=>{mouseAttack=mouseBlock=false;});
 window.addEventListener('focus',()=>audio.focus(!document.hidden));
 function blur(){audio.focus(false);audio.update(false);keys.clear();mouseAttack=mouseBlock=false;touch.reset();if(game.mode==='play'){game.mode='pause';game.persist();ui.render();}}
 window.addEventListener('blur',blur);document.addEventListener('visibilitychange',()=>{last=performance.now();nextFrame=0;if(document.hidden)blur();else audio.focus(document.hasFocus());});window.addEventListener('beforeunload',()=>game.persist());
