@@ -5,6 +5,17 @@ import {generateWorld,flood} from '../src/world.js';
 import {nextMark,unlockArena} from '../src/campaign.js';
 import {decode,encode} from '../src/storage.js';
 
+function clearMarks(g,w){
+ for(let t=0;t<200;t++){
+  const m=w.marks?.find(m=>!m.done);
+  if(!m)return;
+  Object.assign(g.player,{x:m.x,y:m.y});
+  g.interact();
+  if(!m.done)g.update(.05);
+ }
+ assert.fail('No progress '+w.chapter+' '+JSON.stringify(w.marks));
+}
+
 test('on 64 seeds every campaign clue is reachable and the two mechanisms protect their arenas',()=>{
  for(let chapter=2;chapter<=10;chapter++)for(let seed=1;seed<=64;seed++){
   const outside=generateWorld(seed,chapter),inside=generateWorld(seed,chapter,true);
@@ -28,10 +39,10 @@ test('clues, twins, chapter rewards and the final victory persist across the ful
   const outside=g.world;
   if(nextMark(outside)){
    Object.assign(g.player,outside.exit);g.interact();assert.equal(g.state.area,'outside');
-   while(nextMark(outside)){Object.assign(g.player,nextMark(outside));g.interact();}
+   clearMarks(g,outside);
   }
   Object.assign(g.player,outside.exit);g.interact();assert.equal(g.state.area,'inside');
-  while(nextMark(g.world)){Object.assign(g.player,nextMark(g.world));g.interact();}
+  clearMarks(g,g.world);
   if(g.world.seal)assert.ok(g.world.unsealed);
   const bosses=g.world.enemies.filter(e=>e.boss);
   assert.equal(bosses.length,chapter===8?2:1);

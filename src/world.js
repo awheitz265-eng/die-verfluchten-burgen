@@ -142,15 +142,38 @@ export function direction(w,o,target,field){
  if(lineOfSight(w,o,target,radius+.015))return {x:target.x-o.x,y:target.y-o.y};
  const x=Math.floor(o.x),y=Math.floor(o.y),offPath=field[y*w.w+x]<0;
  let best=Infinity,out={x:0,y:0};
- for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+ // A narrow trunk occupies its cell centre only. After a dodge the nearest
+ // visible navigation centre can be diagonal, or beyond the neighbouring trunk.
+ const steps=[[1,0],[-1,0],[0,1],[0,-1]];
+ if(offPath)for(let j=-3;j<=3;j++)for(let i=-3;i<=3;i++)if(Math.abs(i)+Math.abs(j)>1)steps.push([i,j]);
+ for(const [dx,dy] of steps){
   const a=x+dx,b=y+dy,d=field[b*w.w+a];
   if(a<0||b<0||a>=w.w||b>=w.h||d<0||d>=best)continue;
   const next={x:a+.5,y:b+.5};
   if(!passable(w,next.x,next.y,radius)||offPath&&!lineOfSight(w,o,next,radius))continue;
   best=d;out={x:next.x-o.x,y:next.y-o.y};
  }
+ if(offPath&&!bestStep(out)&&!w.inside&&radius<=.27){
+  // Following a dodge a figure can be between several trunk cells. Find a
+  // short escape using the same circular footprint as the movement system.
+  const queue=[{i:0,j:0}],seen=new Set([0]),step=.1;
+  for(let head=0;head<queue.length&&head<2500;head++){
+   const node=queue[head];
+   for(const [di,dj] of [[1,0],[-1,0],[0,1],[0,-1]]){
+    const i=node.i+di,j=node.j+dj,k=256*j+i;
+    if(Math.max(Math.abs(i),Math.abs(j))>32||seen.has(k))continue;
+    seen.add(k);
+    const px=o.x+i*step,py=o.y+j*step;
+    if(!passable(w,px,py,radius))continue;
+    const first=node.first||{x:di,y:dj};
+    if(field[Math.floor(py)*w.w+Math.floor(px)]>=0)return first;
+    queue.push({i,j,first});
+   }
+  }
+ }
  return out;
 }
+function bestStep(out){return out.x||out.y;}
 export function enemy(type,x,y,chapter,id,diff=DIFFICULTY.normal){
  const c=Math.max(0,chapter-1),boss=type.startsWith('boss'),def=boss?BOSSES[Number(type.slice(4))]:null,stats=boss?[def.hp,def.dmg,def.speed,def.armour,def.radius]:STATS[type];
  const hp=Math.round(stats[0]*(1+c*.19)*diff.hp);
@@ -267,7 +290,7 @@ function basic(seed,chapter,inside,diff){
   // The facade runs along x+y = gs (a horizontal line on screen) and spans about ±5 tiles left and right of the gate.
   const gs=o.exit.x+o.exit.y-1.2,gd=o.exit.x-o.exit.y,castle=(x,y)=>x+y<gs+.2&&x+y>gs-11&&Math.abs(x-y-gd)<6.6;
   o.castle={x:o.exit.x-.6,y:o.exit.y-.6};
-  for(let i=0;i<4;i++){let p;do p={x:7+Math.floor(random()*39)+.5,y:8+Math.floor(random()*37)+.5};while(castle(p.x,p.y)||castle(p.x+1,p.y+1));if(o.falkenstein){const west=p.x<28; p.x=west?Math.min(22.5,p.x):Math.max(34.5,p.x);trail({x:o.ford.x+(west?-5:5),y:o.ford.y},p,1.05,1.4);}else trail({x:24,y:30},p,1.05,3);o.chests.push({id:'chest'+i,x:p.x,y:p.y,opened:false});}
+  for(let i=0;i<4;i++){let p;do p={x:7+Math.floor(random()*39)+.5,y:8+Math.floor(random()*37)+.5};while(Math.hypot(p.x-o.exit.x,p.y-o.exit.y)<3.6||castle(p.x,p.y)||castle(p.x+1,p.y+1));if(o.falkenstein){const west=p.x<28; p.x=west?Math.min(22.5,p.x):Math.max(34.5,p.x);trail({x:o.ford.x+(west?-5:5),y:o.ford.y},p,1.05,1.4);}else trail({x:24,y:30},p,1.05,3);o.chests.push({id:'chest'+i,x:p.x,y:p.y,opened:false});}
   for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++)if(castle(x+.5,y+.5)){grid[y][x]=1;obst.delete(key(x,y));}
   for(let y=2;y<h-2;y++)for(let x=2;x<w-2;x++){if(grid[y][x]!==0)continue;const v=random();if(v<B.density&&Math.hypot(x-o.exit.x,y-o.exit.y)>4&&Math.hypot(x-o.start.x,y-o.start.y)>3){grid[y][x]=1;o.decor.push({type:v<B.density*.75?B.obst[Math.floor(random()*B.obst.length)]:'rock',x:x+.5,y:y+.5,scale:.85+random()*.55});}else if(v<B.density+.11)o.decor.push({type:'bush',x:x+.5,y:y+.5,scale:.55+random()*.5});}
   if(o.falkenstein){

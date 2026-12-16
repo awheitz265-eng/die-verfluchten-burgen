@@ -19,3 +19,28 @@
 #world{width:100%;height:100%;height:100dvh}
 @media (any-pointer:coarse){#overlay:has(.panel){backdrop-filter:none}}
 @media(min-width:540px) and (min-height:600px){.touch-mode .chapter{top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);max-width:calc(100% - 435px);text-align:center}.touch-mode .quickbar{top:84px}.touch-mode #bossbar{top:104px;width:min(43vw,370px)}.touch-mode #notices{top:144px;max-width:42vw}}
+
+/* Keep the active warning, the route and both thumbs clear of each other. */
+.chapter{background:linear-gradient(90deg,transparent,#091b23a6 18%,#091b23a6 82%,transparent);padding:4px 20px}
+#objective{color:#fff1cf;text-shadow:0 1px 3px #07161d}
+.touch-mode #notices .notice:not(:last-child){display:none}
+@media(orientation:landscape) and (max-height:600px){
+ .touch-mode .chapter{padding:0 8px;width:42vw}
+ .touch-mode .title-actions{max-width:365px}
+ .touch-mode #bossbar:not([hidden])~#notices{top:auto;bottom:8px}
+}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
+
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #fff1a5;outline-offset:3px;box-shadow:0 0 0 4px #211726}
+
+@media(min-width:1050px) and (min-height:601px){
+ body:not(.touch-mode) .chapter{left:26px;top:113px;transform:none;text-align:left;min-width:0;max-width:min(29vw,345px);padding:9px 12px;border-left:2px solid #d6b77c;background:linear-gradient(90deg,#122028dd,#16202b77)}
+}
+.touch-mode .chapter{background:#15242fba;padding:3px 8px;border-radius:6px}
+@media(orientation:landscape) and (max-height:600px){
+ .touch-mode #hud:has(#bossbar:not([hidden])) .chapter{display:none}
+ .touch-mode #hud #bossbar{top:7px;bottom:auto;left:auto;right:100px;transform:none;width:24vw;padding:2px 5px;background:#10222abc;border-radius:5px}
+ .touch-mode #bossname{margin-bottom:2px}
+ .touch-mode #hud:not(:has(#bossbar:not([hidden]))) .chapter{top:5px;left:auto;right:98px;width:28vw;transform:none;font-size:11px}
+ .touch-mode .chapter #chapter-number{display:none}
+}

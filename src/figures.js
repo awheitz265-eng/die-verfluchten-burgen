@@ -2,10 +2,10 @@
  * Frames are painted lazily: makeFigures().get('hero-sword-walk-3') etc.
  * Canvas 256x280, feet anchor at (128,250), figure ~170 units tall.
  */
-export function makeFigures(mobile=false){
+export function makeFigures(mobile=false,compact=false,assisted=false){
   const W=256,H=280,AX=128,AY=250,PI=Math.PI,FS=.8;
   // The desktop source image exceeds the usual on-screen figure size. Budget complete RGBA frames.
-  const RES=mobile?.75:1;
+  const RES=compact?.5:mobile||assisted?.75:1;
   const MAX_CACHE=mobile?128:Math.floor(48*1024*1024/(W*H*4));
   let rimLayer,edgeLayer;
   const cache=new Map();
@@ -98,7 +98,7 @@ export function makeFigures(mobile=false){
   // ---------- looks ----------
   const SK={fair:'#dcae88',tan:'#c99a74',pale:'#e0c2ac',dark:'#a97c5c'};
   const LOOKS={
-    hero:{skin:SK.fair,head:'hair',hair:'#3f2a1c',top:{type:'chain',col:'#808c96',trim:'#d9c374'},tabard:{col:'#328ab3',trim:'#d9c374'},sleeve:'#808c96',fore:'#6b4a2f',pauldron:{col:'#aab7be'},pants:{col:'#3a3b46'},boots:'#5b3d27',cape:{col:'#45539a',inner:'#15304f'},belt:'#5b3d27',shieldDef:{type:'round',col:'#2c64a0',trim:'#d9c374'}},
+    hero:{skin:SK.fair,head:'hair',hair:'#84402a',top:{type:'chain',col:'#808c96',trim:'#d9c374'},tabard:{col:'#24bdd9',trim:'#d9c374'},sleeve:'#808c96',fore:'#6b4a2f',pauldron:{col:'#aab7be'},pants:{col:'#3a3b46'},boots:'#5b3d27',cape:{col:'#45539a',inner:'#15304f'},belt:'#5b3d27',shieldDef:{type:'round',col:'#2c64a0',trim:'#d9c374'}},
     bandit:{skin:SK.tan,head:'hood',hoodCol:'#5a4333',mask:'#7b2e2a',top:{type:'leather',col:'#7d5b3b',trim:'#c9a35a'},sleeve:'#6b5a46',fore:'#4a3a2a',pants:{col:'#4a4034'},boots:'#34281d',belt:'#3a2a1c',weapon:'sword',wlen:42,wcol:'#aeb4b0',lean:.04},
     archer:{skin:SK.fair,head:'hood',hoodCol:'#3e5c3c',top:{type:'tunic',col:'#6e8250',trim:'#b9a468'},sleeve:'#6e8250',fore:'#5a4630',pants:{col:'#4b4a3c'},boots:'#4a3624',cape:{col:'#35502f',inner:'#233a20'},belt:'#4a3624',quiver:true,weapon:'bow'},
     skeleton:{bones:true,skin:'#dcd7bc',head:'skull',rags:'#5a5346',top:{type:'bones',col:'#d3cfb5',trim:'#8f8b74'},sleeve:'#d3cfb5',fore:'#d3cfb5',pants:{col:'#8f8b74'},boots:'#d3cfb5',weapon:'sword',wlen:52,wcol:'#8f7560',guard:'#5a4c3a',lean:.03},
@@ -241,6 +241,45 @@ export function makeFigures(mobile=false){
     G.px=P.shift;G.py=-drop+P.bob;
     G.legN={hip:{x:G.px+2,y:G.py},knee:{x:G.px+2+ln.kx,y:G.py+ln.ky},ank:{x:G.px+2+ln.ax,y:G.py+ln.ay},low:ln.drop>=drop-.6,h:ln.h,k:ln.k};
     G.legF={hip:{x:G.px-2,y:G.py},knee:{x:G.px-2+lf.kx,y:G.py+lf.ky},ank:{x:G.px-2+lf.ax,y:G.py+lf.ay},low:lf.drop>=drop-.6,h:lf.h,k:lf.k};
+    if(P.gait){
+      // Match stance travel to the projected ground. A single boot stays on
+      // the supporting half-cycle while the other swings along a low arc.
+      const {index,heading,weight}=P.gait,angle=heading*PI/4;
+      const dx=Math.cos(angle),dy=Math.sin(angle),span=.4*42*Math.SQRT2/(.74*FS);
+      const bounce=Math.cos(index*PI/6);
+      G.py=lerp(G.py,(-76-2.2*bounce)*s,weight);
+      for(const [leg,side] of [[G.legN,1],[G.legF,-1]]){
+        const phase=(index+(side>0?18:6))%24/12;
+        const lift=phase<=1?0:Math.sin((phase-1)*PI);
+        const travel=span*(phase<=1?1-2*phase:-Math.cos((phase-1)*PI));
+        const x=travel*dx+side*(3+5*Math.abs(dy));
+        const y=-6*s+travel*dy*.5-lift*15;
+        leg.hip.y=G.py;
+        leg.ank.x=lerp(leg.ank.x,x,weight);leg.ank.y=lerp(leg.ank.y,y,weight);
+        // Two-link knee in the projected plane, with longitudinal
+        // foreshortening for movement towards the viewer.
+        const u=leg.ank.x-leg.hip.x,v=leg.ank.y-G.py,d=Math.max(1,Math.hypot(u,v));
+        const t=Math.min(d,(d*d+th*th-sh*sh)/(2*d));
+        const bend=Math.sqrt(Math.max(0,th*th-t*t))*(1-.66*Math.abs(dy));
+        leg.knee.x=leg.hip.x+(t*u+bend*v)/d;
+        leg.knee.y=G.py+(t*v-bend*u)/d;
+        leg.h=Math.atan2(leg.knee.x-leg.hip.x,leg.knee.y-G.py);
+        leg.k=leg.h-Math.atan2(leg.ank.x-leg.knee.x,leg.ank.y-leg.knee.y);
+        leg.low=lift<.01;
+      }
+    }else if(P.walk){
+      // Plant the lower boot and foreshorten the swing along the depth axis.
+      const ground=Math.max(G.legN.ank.y,G.legF.ank.y);
+      for(const [leg,side] of [[G.legN,1],[G.legF,-1]]){
+       const travel=leg.ank.x-G.px;
+       leg.ank.y-=ground+6*s;
+       if(P.depth){
+        leg.ank.x=G.px+travel*.44+side*7;
+        leg.knee.x=G.px+(leg.knee.x-G.px)*.58+side*4;
+        leg.ank.y+=travel*.29*P.depth;leg.knee.y+=travel*.135*P.depth;
+       }
+      }
+    }
     G.legN.toe=P.toeN||0;G.legF.toe=P.toeF||0;
     const ld=dirA(P.lean);G.lean=P.lean;
     G.S={x:G.px+ld.x*sp,y:G.py-ld.y*sp};// shoulder centre
@@ -383,7 +422,8 @@ export function makeFigures(mobile=false){
   // ---------- head ----------
   function drawHead(look,G,P){
     const h=G.head,hk=look.head,sk=look.skin;
-    c.save();c.translate(h.x,h.y);c.rotate(G.headTilt);c.scale(1.55,1.38);
+    c.save();c.translate(h.x,h.y);c.rotate(G.headTilt);const friendly=hk==='hair'||hk==='princess';
+    c.scale(friendly?1.82:1.55,friendly?1.63:1.38);
     const behind=()=>{
       if(hk==='hair'||hk==='princess'||hk==='witch'||hk==='icecrown'){
         const long=hk!=='hair',col=look.hair;
@@ -411,6 +451,12 @@ export function makeFigures(mobile=false){
       if(!o.noEye){
         ell(5.4,-1.6,3.25,3.4,'#fff5d9',OUT);ell(6.2,-1.45,2.2,2.7,o.eye||'#327581');ell(6.4,-1.4,1.25,1.95,'#242238');ell(6.9,-2.6,.9,1,'#fffaf0');
         c.beginPath();c.moveTo(2.6,-4.9);c.quadraticCurveTo(5.8,-6.2,8.8,-4.5);c.strokeStyle=o.brow||shade(look.hair||'#3a2a1c',-.1);c.lineWidth=1.6;c.stroke();
+      }
+      if(friendly){
+        ell(5,-1.3,4.1,4.15,'#fff9e7',OUT);ell(5.8,-1.1,2.9,3.55,'#318295');ell(6,-1,2.1,2.8,'#28233e');
+        ell(6.9,-2.4,1.15,1.25,'#fff');ell(4.8,.42,.62,.65,'#b3eff7');
+        ell(1.85,4,2.9,1.55,'#f09274');curve([3,6.6],[6.9,12.3],[10,6.4],'#70313b',1.55);
+        curve([4.9,7.95],[7.1,9.4],[9,7.64],'#fff4cd',1.2);return;
       }
       // lips and nose with nostril
       curve([4.8,7.2],[7.5,11.2],[10.5,6.8],shade(sk,-.5),1.1);stroke([[7.9,9],[9.7,8.8]],'rgba(255,225,205,.35)',.8);
@@ -564,6 +610,13 @@ export function makeFigures(mobile=false){
     if(look.robe)drawSkirt(look,G,P);
     drawTorso(look,G,P);
     drawHead(look,G,P);
+    if(P.depth<0&&look.head==='hair'){
+      const h=G.head;
+      ell(h.x-1,h.y-2,16,19,lg(-12,-4,12,0,tri(look.hair,.24)),OUT);
+      for(let i=-2;i<=2;i++)stroke([[h.x+i*4-1,h.y-14],[h.x+i*5,h.y-4],[h.x+i*4-2,h.y+9]],'#93634488',1.3);
+      bez([[G.S.x-11,G.S.y],[G.S.x-18,G.S.y+21,G.px-20,G.py+12,G.px-25,G.py+23],[G.px+9,G.py+18],[G.S.x+13,G.S.y+4]],'#18426c',OUT);
+      stroke([[G.S.x-8,G.S.y+16],[G.S.x,G.S.y+25],[G.S.x+6,G.S.y+15]],'#f7d28a',2);
+    }
     // far side held items
     if(farFront){
       if(look.style==='bow'){drawArm(look,G,G.f,G.sF,true,P);drawBow(look,G,P);}
@@ -584,19 +637,34 @@ export function makeFigures(mobile=false){
   }
   // Unified lighting over the finished silhouette: warm key light from the upper left, ambient occlusion
   // towards the feet, a thin rim light on the lit edges and a soft dark contour for readability on any ground.
-  function finish(cv){
+  function finish(cv,walk){
     const w=cv.width,h=cv.height,x=cv.getContext('2d'),layer=()=>{const t=document.createElement('canvas');t.width=w;t.height=h;return t;};
-    const rim=rimLayer??=layer(),r=rim.getContext('2d');r.globalCompositeOperation='source-over';r.clearRect(0,0,w,h);r.drawImage(cv,0,0);r.globalCompositeOperation='destination-out';r.drawImage(cv,2.4*RES,1.8*RES);r.globalCompositeOperation='source-in';r.fillStyle='rgba(255,238,204,.5)';r.fillRect(0,0,w,h);
-    const edge=edgeLayer??=layer(),e=edge.getContext('2d'),o=1.15*RES;e.globalCompositeOperation='source-over';e.clearRect(0,0,w,h);for(const [dx,dy] of [[o,0],[-o,0],[0,o],[0,-o],[o*.7,o*.7],[-o*.7,o*.7],[o*.7,-o*.7],[-o*.7,-o*.7]])e.drawImage(cv,dx,dy);e.globalCompositeOperation='source-in';e.fillStyle='rgba(12,14,20,.55)';e.fillRect(0,0,w,h);
+    // Crop only the transparent border of the desktop walking sprite for
+    // repeated contour stamps. The 600-frame reference spans x86..233,
+    // y80..269. All other poses keep full-size stamps and the same anchors.
+    const ink=(ctx,dx,dy)=>{
+      if(!walk)ctx.drawImage(cv,dx,dy);
+      else{
+        const width=walk==='spear'?184:152;
+        ctx.drawImage(cv,72,64,width,216,72+dx,64+dy,width,216);
+      }
+    };
+    const rim=rimLayer??=layer(),r=rim.getContext('2d');r.globalCompositeOperation='source-over';r.clearRect(0,0,w,h);ink(r,0,0);r.globalCompositeOperation='destination-out';ink(r,2.4*RES,1.8*RES);r.globalCompositeOperation='source-in';r.fillStyle='rgba(255,238,204,.5)';r.fillRect(0,0,w,h);
+    const edge=edgeLayer??=layer(),e=edge.getContext('2d'),o=assisted?1:1.6*RES;e.globalCompositeOperation='source-over';e.clearRect(0,0,w,h);for(const [dx,dy] of assisted?[[o,0],[-o,0],[0,o],[0,-o]]:[[o,0],[-o,0],[0,o],[0,-o],[o*.7,o*.7],[-o*.7,o*.7],[o*.7,-o*.7],[-o*.7,-o*.7]])ink(e,dx,dy);e.globalCompositeOperation='source-in';e.fillStyle='rgba(12,14,20,.82)';e.fillRect(0,0,w,h);
     x.save();x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-atop';
     const g=x.createLinearGradient(0,95*RES,0,AY*RES);g.addColorStop(0,'rgba(255,240,214,.12)');g.addColorStop(.5,'rgba(0,0,0,0)');g.addColorStop(.86,'rgba(12,16,26,.16)');g.addColorStop(1,'rgba(12,16,26,.36)');x.fillStyle=g;x.fillRect(0,0,w,h);
     const side=x.createLinearGradient((AX-40)*RES,0,(AX+40)*RES,0);side.addColorStop(0,'rgba(255,244,224,.06)');side.addColorStop(1,'rgba(8,12,20,.12)');x.fillStyle=side;x.fillRect(0,0,w,h);
     x.globalCompositeOperation='source-over';x.drawImage(rim,0,0);x.globalCompositeOperation='destination-over';x.drawImage(edge,0,0);x.restore();
   }
-  function render(kind,weapon,action,i){
+  function render(kind,weapon,action,i,direction,gait){
+    if(kind==='hero'&&action==='walk')i/=2;
     const cv=document.createElement('canvas');cv.width=W*RES;cv.height=H*RES;c=cv.getContext('2d');c.scale(RES,RES);c.lineCap='round';c.lineJoin='round';
-    const look=lookFor(kind,weapon),P=poseFor(look,action,i);P.flick=(action==='idle'?i*.785:i*.9)+(kind.charCodeAt(kind.length-1)||0);
-    const G=drawFigure(look,P);finish(cv);
+    const look=lookFor(kind,weapon),P=poseFor(look,action,i);P.gait=gait;P.flick=(action==='idle'?i*.785:i*.9)+(kind.charCodeAt(kind.length-1)||0);
+    if(direction){
+      P.depth=direction;
+      if(P.walk){P.shift+=Math.sin(i*PI/6)*2.4;P.lean*=.55;}
+    }
+    const G=drawFigure(look,P);if(!compact||kind==='hero'||kind.startsWith('boss'))finish(cv,RES===1&&kind==='hero'&&action==='walk'&&gait?.weight===1?weapon:null);
     // Auras glow behind the finished figure so they are not outlined.
     if(look.aura){c.save();c.globalCompositeOperation='destination-over';c.translate(AX,AY);c.scale(FS,FS);drawAura(look,G,P);c.restore();}
     return cv;
@@ -606,24 +674,26 @@ export function makeFigures(mobile=false){
   function parse(name){
     const m=RE.exec(name);if(!m)return null;
     const weapon=m[1],kind=weapon?'hero':m[2],action=m[3],i=+m[4];
-    if(!KINDS.includes(kind)||(kind==='hero'&&!weapon)||i>=COUNT[action])return null;
+    if(!KINDS.includes(kind)||(kind==='hero'&&!weapon)||i>=(kind==='hero'&&action==='walk'?24:COUNT[action]))return null;
     if(kind==='hero'&&!weapon)return null;if(kind!=='hero'&&weapon)return null;
     if(kind==='princess'&&action!=='idle')return null;
     if((action==='brace'||action==='break')&&kind!=='boss0'||action==='guardhit'&&kind!=='hero')return null;
     return{kind,weapon,action,i};
   }
-  function get(name){
+  function get(name,direction=0,gait=null){
+    const base=name;if(direction)name+='@'+direction;
+    if(gait)name+=':'+gait.heading+':'+gait.index+':'+gait.weight;
     if(cache.has(name)){const hit=cache.get(name);cache.delete(name);cache.set(name,hit);return hit;}
-    const p=parse(name);if(!p)return undefined;
-    const cv=render(p.kind,p.weapon,p.action,p.i);cache.set(name,cv);if(cache.size>MAX_CACHE){const key=cache.keys().next().value;const old=cache.get(key);old.width=old.height=1;cache.delete(key);}return cv;
+    const p=parse(base);if(!p)return undefined;
+    const cv=render(p.kind,p.weapon,p.action,p.i,direction,gait);cache.set(name,cv);if(cache.size>MAX_CACHE){const key=cache.keys().next().value;const old=cache.get(key);old.width=old.height=1;cache.delete(key);}return cv;
   }
   function names(){
     const out=[];
     for(const kind of KINDS){
       const prefixes=kind==='hero'?HERO_W.map(w=>'hero-'+w):[kind];
-      for(const pre of prefixes)for(const [a,n] of Object.entries(COUNT)){if(kind==='princess'&&a!=='idle'||(a==='brace'||a==='break')&&kind!=='boss0'||a==='guardhit'&&kind!=='hero')continue;for(let i=0;i<n;i++)out.push(pre+'-'+a+'-'+i);}
+      for(const pre of prefixes)for(const [a,n] of Object.entries(COUNT)){if(kind==='princess'&&a!=='idle'||(a==='brace'||a==='break')&&kind!=='boss0'||a==='guardhit'&&kind!=='hero')continue;for(let i=0;i<(kind==='hero'&&a==='walk'?24:n);i++)out.push(pre+'-'+a+'-'+i);}
     }
     return out;
   }
-  return{get,names,kinds:KINDS.slice()};
+  return{get,names,get cached(){return cache.size;},capacity:MAX_CACHE,kinds:KINDS.slice()};
 }

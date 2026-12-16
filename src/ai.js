@@ -23,15 +23,21 @@ const AI_BOSS_PARAMS={
  rain:e=>({windup:1.3-e.phase*.12,n:6+e.phase*3,r:1.45,spread:4.6,mult:1})
 };
 export function aiMinions(g){return g.world.enemies.filter(m=>m.minion&&!m.dead).length;}
-function aiFinish(e,cooldown,g){cooldown*=g?g.diff.cd:1;e.state='recover';e.recoverTotal=cooldown;e.cooldown=cooldown;e.tele=null;}
+function aiFinish(e,cooldown,g){cooldown*=g?g.diff.cd:1;
+ if(e.boss){
+  e.completedPhase=e.attackPhase;
+  g.emit('recovery',{id:e.atk,phase:e.attackPhase,duration:cooldown});
+ }
+ e.state='recover';e.recoverTotal=cooldown;e.cooldown=cooldown;e.tele=null;}
 // Aim where the player will be: lead 0 aims at the current position, 1 fully predicts straight movement.
 function aiAim(g,e,speed){const p=g.player,lead=g.diff.lead;if(!lead||!speed)return Math.atan2(p.y-e.y,p.x-e.x);const t=Math.min(1.2,Math.hypot(p.x-e.x,p.y-e.y)/speed)*lead;return Math.atan2(p.y+(p.vy||0)*t-e.y,p.x+(p.vx||0)*t-e.x);}
 function aiLaunch(g,e,id,params){
  const p=g.player;
- e.state='windup';e.atk=id;e.atkp=params;e.timer=e.windup=Math.max(.2,params.windup*(e.elite?.88:1)*g.diff.wind);e.chain=params.chain||0;
+ e.attackPhase=e.phase;
+ e.state='windup';e.atk=id;e.atkp=params;e.timer=e.windup=Math.max(e.boss?.46:.32,params.windup*(e.elite?.88:1)*g.diff.wind);e.chain=params.chain||0;
  e.tx=p.x;e.ty=p.y;e.aim=Math.atan2(p.y-e.y,p.x-e.x);
  AI_ATTACKS[id].start(g,e,p);
- g.emit('enemyattack',{boss:e.boss,id});
+ g.emit('enemyattack',{boss:e.boss,id,phase:e.phase,shape:e.tele?.[0]?.k,windup:e.windup});
 }
 function attackLines(e,offsets,angle=e.aim){
  const dx=Math.cos(angle),dy=Math.sin(angle);
@@ -48,7 +54,7 @@ function resolveLines(g,e,p,lines){
 }
 const AI_ATTACKS={
  snipe:{
-  start(g,e){e.tele=attackLines(e,[0]);e.tele[0].w=.23;},
+  start(g,e){e.tele=attackLines(e,[0]);e.tele[0].w=.28;},
   fire(g,e){g.shoot(e,{x:Math.cos(e.aim),y:Math.sin(e.aim)},e.damage*1.15,'enemy',9,'#ffcc87');}},
  rally:{
   start(g,e){e.tele=[{k:'c',x:e.x,y:e.y,r:3.8,soft:true}];},
@@ -82,8 +88,12 @@ const AI_ATTACKS={
   start(g,e){const q=e.atkp;e.tele=[{k:'cone',x:e.x,y:e.y,a:e.aim,range:q.range,arc:q.arc}];},
   fire(g,e,p){const q=e.atkp,a=Math.atan2(p.y-e.y,p.x-e.x),diff=Math.abs(Math.atan2(Math.sin(a-e.aim),Math.cos(a-e.aim)));if(Math.hypot(p.x-e.x,p.y-e.y)<q.range+.3&&diff<q.arc/2&&lineOfSight(g.world,e,p))g.damagePlayer(e.damage*q.mult,e,q.kb||0);g.fx('slash',e.x,e.y,'#e0a07c',.28,{angle:e.aim,range:q.range,arc:q.arc});}},
  volley:{
-  start(g,e){e.tele=[{k:'c',x:e.x,y:e.y,r:1.15,soft:true}];},
-  fire(g,e,p){const q=e.atkp,base=aiAim(g,e,q.speed);for(let i=0;i<q.n;i++){const a=base+(i-(q.n-1)/2)*q.spread;g.shoot(e,{x:Math.cos(a),y:Math.sin(a)},e.damage*q.mult,'enemy',q.speed,q.color);}}},
+  start(g,e){
+   const q=e.atkp;e.aim=aiAim(g,e,q.speed);
+   e.tele=Array.from({length:q.n},(_,i)=>{const angle=e.aim+(i-(q.n-1)/2)*q.spread;
+    return {k:'line',x:e.x,y:e.y,x2:e.x+Math.cos(angle)*q.speed*2.4,y2:e.y+Math.sin(angle)*q.speed*2.4,w:.28};});
+  },
+  fire(g,e,p){const q=e.atkp,base=e.aim;for(let i=0;i<q.n;i++){const a=base+(i-(q.n-1)/2)*q.spread;g.shoot(e,{x:Math.cos(a),y:Math.sin(a)},e.damage*q.mult,'enemy',q.speed,q.color);}}},
  nova:{
   start(g,e){e.tele=[{k:'c',x:e.x,y:e.y,r:1.6,soft:true}];},
   fire(g,e){const q=e.atkp,off=g.time*.7;for(let k=0;k<q.n;k++){const a=off+k*Math.PI*2/q.n;g.shoot(e,{x:Math.cos(a),y:Math.sin(a)},e.damage*q.mult,'enemy',q.speed,q.color||'#bba0f0');}g.emit('nova');}},
@@ -91,7 +101,7 @@ const AI_ATTACKS={
   start(g,e,p){const q=e.atkp,c=q.self?e:p;e.sx=c.x;e.sy=c.y;e.tele=[{k:'c',x:c.x,y:c.y,r:q.r}];},
   fire(g,e,p){const q=e.atkp;if(Math.hypot(p.x-e.sx,p.y-e.sy)<q.r)g.damagePlayer(e.damage*q.mult,{x:e.sx,y:e.sy,unblockable:true},q.kb||0);g.fx('shock',e.sx,e.sy,'#d89b62',.55,{range:q.r});g.emit('slam');if(q.ring)for(let k=0;k<q.ring;k++){const a=k*Math.PI*2/q.ring;g.shoot({x:e.sx,y:e.sy},{x:Math.cos(a),y:Math.sin(a)},e.damage*.6,'enemy',4.6,'#e39a5f');}}},
  charge:{
-  start(g,e,p){const q=e.atkp,a=Math.atan2(p.y-e.y,p.x-e.x);e.cdx=Math.cos(a);e.cdy=Math.sin(a);e.tele=[{k:'line',x:e.x,y:e.y,x2:e.x+e.cdx*q.len,y2:e.y+e.cdy*q.len,w:.9}];},
+  start(g,e,p){const q=e.atkp,a=Math.atan2(p.y-e.y,p.x-e.x);e.cdx=Math.cos(a);e.cdy=Math.sin(a);e.tele=[{k:'line',x:e.x,y:e.y,x2:e.x+e.cdx*q.speed*q.dur,y2:e.y+e.cdy*q.speed*q.dur,w:.85+e.radius}];},
   fire(g,e){const q=e.atkp;e.state='charge';e.timer=q.dur;e.chit=false;return 'keep';}},
  spiral:{
   start(g,e){e.tele=[{k:'c',x:e.x,y:e.y,r:1.5,soft:true}];},
@@ -107,7 +117,7 @@ const AI_ATTACKS={
    if(!q.away){aiLaunch(g,e,'cone',{windup:.42,range:2.3,arc:2.4,mult:1.1,kb:.8,chain:0});return 'keep';}}},
  leap:{
   start(g,e,p){const q=e.atkp;e.lx=p.x;e.ly=p.y;e.tele=[{k:'c',x:p.x,y:p.y,r:q.r}];},
-  fire(g,e){const q=e.atkp;e.state='leap';e.timer=q.dur;e.fromX=e.x;e.fromY=e.y;return 'keep';}},
+  fire(g,e){const q=e.atkp;e.state='leap';e.timer=q.dur;e.tele=[{k:'c',x:e.lx,y:e.ly,r:q.r}];e.fromX=e.x;e.fromY=e.y;return 'keep';}},
  rain:{
   start(g,e,p){const q=e.atkp,list=[{k:'c',x:p.x,y:p.y,r:q.r}];for(let i=1;i<q.n;i++){const a=g.random()*Math.PI*2,r=g.random()*q.spread,x=p.x+Math.cos(a)*r,y=p.y+Math.sin(a)*r;if(passable(g.world,x,y,.1))list.push({k:'c',x,y,r:q.r});}e.tele=list;},
   fire(g,e,p,tele){const q=e.atkp;for(const t of tele||[]){if(Math.hypot(p.x-t.x,p.y-t.y)<t.r)g.damagePlayer(e.damage*q.mult,{x:t.x,y:t.y,unblockable:true},.6);g.fx('shock',t.x,t.y,'#d8a0ff',.45,{range:t.r});}g.emit('slam');}}
@@ -121,15 +131,29 @@ function aiResolve(g,e,p){
 }
 function aiBossPick(g,e,d){
  const def=BOSSES[aiBossIndex(e)];
+ // Short, recognisable openings leave room for a counter before a long channel.
+ if(e.type==='boss5'&&g.world.campaign&&e.completedPhase!==e.phase)
+  return ['slam',aiMinions(g)<4?'summon':'nova','rain'][e.phase];
  const finalKits=[['charge','sweep','slam'],['spiral','leap','summon'],['rain','nova','charge','spiral']];
  const kit=e.type==='boss5'&&g.world.campaign?finalKits[e.phase]:[...def.kit,...(e.phase>0?def.kit2:[])];
  const ok=id=>{const r=AI_BOSS_RANGE[id];return d>=r[0]&&d<=r[1]&&(id!=='summon'||aiMinions(g)<4)&&(id!=='ward'||!g.world.enemies.some(m=>m.root&&!m.dead));};
  let pool=kit.filter(id=>ok(id)&&id!==e.last);if(!pool.length)pool=kit.filter(ok);if(!pool.length)return null;
  return pool[Math.floor(g.random()*pool.length)];
 }
+export function bossPace(e,chapter,diff){
+ const base=BOSSES[aiBossIndex(e)].speed*(1+Math.min(12,chapter-1)*.015);
+ return base*diff.speed*1.1**(e.phase||0);
+}
 function aiPhase(g,e){
  const ratio=e.hp/e.maxHp,phase=e.type==='boss5'?(ratio<.33?2:ratio<.66?1:0):(ratio<.5?1:0);
- if(phase>e.phase){e.phase=phase;e.speed*=1.1;e.cooldown=Math.min(e.cooldown,.6);g.notify(BOSSES[aiBossIndex(e)].name+' gerät in Raserei!');g.fx('shock',e.x,e.y,'#ff9a5a',.8,{range:4});g.emit('slam');}
+ if(phase>e.phase){
+  if(e.type==='boss5'){
+   // End a long spiral at the threshold. Do not cancel a committed impact.
+   if(e.state==='channel')aiFinish(e,.55,g);
+   if(e.state==='windup'&&e.atk==='spiral')aiFinish(e,.5,g);
+   e.chain=0;
+  }
+  e.phase=phase;e.speed=bossPace(e,g.state.chapter,g.diff);if(e.state!=='recover')e.cooldown=Math.min(e.cooldown,.42);g.notify(BOSSES[aiBossIndex(e)].name+' gerät in Raserei!');g.fx('shock',e.x,e.y,'#ff9a5a',.8,{range:4});g.emit('phase',{phase});}
 }
 function aiChoose(g,e,p,d){
  const ch=g.state.chapter,t=e.type;
@@ -153,7 +177,10 @@ function aiChoose(g,e,p,d){
 export function updateEnemies(g,dt){
  const w=g.world,p=g.player;
  for(const e of w.enemies){
-  if(e.dead||e.root||(e.boss&&w.seal&&!w.unsealed))continue;
+  if(e.dead||e.root||(e.boss&&w.vigil&&!w.awake)||(e.id==='keeper'&&w.crypt&&!w.crypt.open)||(e.boss&&w.seal&&!w.unsealed))continue;
+  if(e.keyBearer&&w.shelter&&(w.covered||w.pilot)){
+   e.tele=null;e.state='patrol';continue;
+  }
   if(e.variant===undefined){
    const special=g.state.chapter>=3&&!e.minion&&(Math.floor(e.homeX)+Math.floor(e.homeY))%2===0;
    e.variant=special&&e.type==='archer'?'sharpshooter':special&&e.type==='skeleton'?'drummer':'';
@@ -161,9 +188,24 @@ export function updateEnemies(g,dt){
   if(e.rallyCd>0)e.rallyCd-=dt;
   e.hit=Math.max(0,e.hit-dt);if(e.exposed>0)e.exposed=Math.max(0,e.exposed-dt);e.cooldown-=dt;if(e.blinkCd>0)e.blinkCd-=dt;if(e.summonCd>0)e.summonCd-=dt;
   const dx=p.x-e.x,dy=p.y-e.y,d=Math.hypot(dx,dy),t=e.type;
+  // Guard the gate, not a player behind masonry. A fixed, dodgable counter
+  // travels along the line that was visible when the warning started.
+  if(e.keyBearer&&Math.hypot(p.x-e.homeX,p.y-e.homeY)>7&&
+     !['windup','charge','channel','leap'].includes(e.state)){
+   if(d<=11.5&&lineOfSight(w,e,p)&&(e.hp<e.maxHp||g.stats.kind==='bow'&&g.input.attack)){
+    e.fx=dx/(d||1);e.fy=dy/(d||1);
+    if(e.cooldown<=0)aiLaunch(g,e,'snipe',{windup:.82});
+    else if(e.state!=='recover')e.state='guard';
+   }else{
+    const home=Math.hypot(e.homeX-e.x,e.homeY-e.y);
+    if(home>.25)move(w,e,(e.homeX-e.x)*dt*e.speed/home,(e.homeY-e.y)*dt*e.speed/home);
+    e.state='patrol';
+   }
+   continue;
+  }
   e.fx=dx/(d||1);e.fy=dy/(d||1);
   if(e.boss)aiPhase(g,e);
-  if(d>(e.boss?16:e.minion?60:g.diff.sense)){e.state='patrol';e.tele=null;if(Math.sin(g.time*.4+e.homeX)>0){move(w,e,Math.sin(e.homeX+g.time*.25)*dt*.2,Math.cos(e.homeY+g.time*.25)*dt*.2);}continue;}
+  if(!e.keyBearer&&d>(e.boss?16:e.minion?60:g.diff.sense)){e.state='patrol';e.tele=null;if(Math.sin(g.time*.4+e.homeX)>0){move(w,e,Math.sin(e.homeX+g.time*.25)*dt*.2,Math.cos(e.homeY+g.time*.25)*dt*.2);}continue;}
   if(e.state==='windup'){e.timer-=dt;if(e.timer<=0)aiResolve(g,e,p);continue;}
   if(e.state==='charge'){
    const q=e.atkp,before={x:e.x,y:e.y};move(w,e,e.cdx*q.speed*dt,e.cdy*q.speed*dt);e.timer-=dt;
